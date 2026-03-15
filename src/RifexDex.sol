@@ -37,28 +37,21 @@ interface IFeeManager {
     function getOwner() external view returns (address);
 }
 
-/**
- * @title MultiDEXSwap
- * @dev Compares quotes and executes swaps on the best DEX
- * @notice Supports token-to-token, native-to-token, and token-to-native swaps
- * @notice Fee is a fixed percentage of the output amount (basis points: 100 = 1%)
- */
-contract MultiDEXSwap {
-    address public owner;
-    IFeeManager public feeManager;
+contract RifexDex {
+    IFeeManager internal feeManager;
 
     // Router addresses
-    address public uniswapRouter;
-    address public sushiswapRouter;
-    address public pancakeswapRouter;
+    address public route1;
+    address public route2;
+    address public route3;
 
     // Reentrancy guard
     uint256 private _locked = 1;
 
     struct QuoteInfo {
-        uint256 uniswapQuote;
-        uint256 sushiswapQuote;
-        uint256 pancakeswapQuote;
+        uint256 route1Quote;
+        uint256 route2Quote;
+        uint256 route3Quote;
         uint256 bestQuote;
         address bestRouter;
     }
@@ -83,7 +76,7 @@ contract MultiDEXSwap {
         bool isNativeToToken
     );
 
-    event RoutersUpdated(address uniswapRouter, address sushiswapRouter, address pancakeswapRouter);
+    event RoutersUpdated(address route1, address route2, address route3);
 
     event FeeManagerUpdated(address indexed newFeeManager);
 
@@ -94,16 +87,16 @@ contract MultiDEXSwap {
         _locked = 1;
     }
 
-    constructor(address _feeManager, address _uniswapRouter, address _sushiswapRouter, address _pancakeswapRouter) {
+    constructor(address _feeManager, address _route1, address _route2, address _route3) {
         require(_feeManager != address(0), "Invalid fee manager");
-        require(_uniswapRouter != address(0), "Invalid uniswap router");
-        require(_sushiswapRouter != address(0), "Invalid sushiswap router");
-        require(_pancakeswapRouter != address(0), "Invalid pancakeswap router");
+        require(_route1 != address(0), "Invalid uniswap router");
+        require(_route2 != address(0), "Invalid sushiswap router");
+        require(_route3 != address(0), "Invalid pancakeswap router");
 
         feeManager = IFeeManager(_feeManager);
-        uniswapRouter = _uniswapRouter;
-        sushiswapRouter = _sushiswapRouter;
-        pancakeswapRouter = _pancakeswapRouter;
+        route1 = _route1;
+        route2 = _route2;
+        route3 = _route3;
     }
 
     /**
@@ -148,7 +141,7 @@ contract MultiDEXSwap {
         require(block.timestamp <= deadline, "Transaction expired");
 
         // Get WETH address from router
-        address weth = IUniswapV2Router(uniswapRouter).WETH();
+        address weth = IUniswapV2Router(route1).WETH();
 
         // Get quotes to find best router
         QuoteInfo memory quote = _getBestQuote(weth, tokenOut, msg.value);
@@ -174,7 +167,7 @@ contract MultiDEXSwap {
         require(IERC20(tokenIn).transferFrom(msg.sender, address(this), amountIn), "Transfer failed");
 
         // Get WETH address from router
-        address weth = IUniswapV2Router(uniswapRouter).WETH();
+        address weth = IUniswapV2Router(route1).WETH();
 
         // Get quotes to find best router
         QuoteInfo memory quote = _getBestQuote(tokenIn, weth, amountIn);
@@ -343,12 +336,12 @@ contract MultiDEXSwap {
         path[0] = tokenIn;
         path[1] = tokenOut;
 
-        quote.uniswapQuote = _getQuote(uniswapRouter, amountIn, path);
-        quote.sushiswapQuote = _getQuote(sushiswapRouter, amountIn, path);
-        quote.pancakeswapQuote = _getQuote(pancakeswapRouter, amountIn, path);
+        quote.route1Quote = _getQuote(route1, amountIn, path);
+        quote.route2Quote = _getQuote(route2, amountIn, path);
+        quote.route3Quote = _getQuote(route3, amountIn, path);
 
         (quote.bestQuote, quote.bestRouter) =
-            _findBestQuote(quote.uniswapQuote, quote.sushiswapQuote, quote.pancakeswapQuote);
+            _findBestQuote(quote.route1Quote, quote.route2Quote, quote.route3Quote);
     }
 
     /**
@@ -365,7 +358,7 @@ contract MultiDEXSwap {
     /**
      * @dev Find best quote across all DEXs
      */
-    function _findBestQuote(uint256 uniswapQuote, uint256 sushiswapQuote, uint256 pancakeswapQuote)
+    function _findBestQuote(uint256 route1Quote, uint256 route2Quote, uint256 route3Quote)
         internal
         view
         returns (uint256 bestQuote, address bestRouter)
@@ -375,19 +368,19 @@ contract MultiDEXSwap {
         address[] memory routers = new address[](3);
         uint256 validCount = 0;
 
-        if (uniswapQuote > 0) {
-            quotes[validCount] = uniswapQuote;
-            routers[validCount] = uniswapRouter;
+        if (route1Quote > 0) {
+            quotes[validCount] = route1Quote;
+            routers[validCount] = route1;
             validCount++;
         }
-        if (sushiswapQuote > 0) {
-            quotes[validCount] = sushiswapQuote;
-            routers[validCount] = sushiswapRouter;
+        if (route2Quote > 0) {
+            quotes[validCount] = route2Quote;
+            routers[validCount] = route2;
             validCount++;
         }
-        if (pancakeswapQuote > 0) {
-            quotes[validCount] = pancakeswapQuote;
-            routers[validCount] = pancakeswapRouter;
+        if (route3Quote > 0) {
+            quotes[validCount] = route3Quote;
+            routers[validCount] = route3;
             validCount++;
         }
 
@@ -414,9 +407,9 @@ contract MultiDEXSwap {
         external
         view
         returns (
-            uint256 uniswapQuote,
-            uint256 sushiswapQuote,
-            uint256 pancakeswapQuote,
+            uint256 route1Quote,
+            uint256 route2Quote,
+            uint256 route3Quote,
             uint256 estimatedFee,
             uint256 estimatedOutput
         )
@@ -425,11 +418,11 @@ contract MultiDEXSwap {
         path[0] = tokenIn;
         path[1] = tokenOut;
 
-        uniswapQuote = _getQuote(uniswapRouter, amountIn, path);
-        sushiswapQuote = _getQuote(sushiswapRouter, amountIn, path);
-        pancakeswapQuote = _getQuote(pancakeswapRouter, amountIn, path);
+        route1Quote = _getQuote(route1, amountIn, path);
+        route2Quote = _getQuote(route2, amountIn, path);
+        route3Quote = _getQuote(route3, amountIn, path);
 
-        (uint256 best,) = _findBestQuote(uniswapQuote, sushiswapQuote, pancakeswapQuote);
+        (uint256 best,) = _findBestQuote(route1Quote, route2Quote, route3Quote);
 
         estimatedFee = (best * feeManager.getFeePercentage()) / 10000;
         estimatedOutput = best > estimatedFee ? best - estimatedFee : 0;
@@ -443,24 +436,24 @@ contract MultiDEXSwap {
         external
         view
         returns (
-            uint256 uniswapQuote,
-            uint256 sushiswapQuote,
-            uint256 pancakeswapQuote,
+            uint256 route1Quote,
+            uint256 route2Quote,
+            uint256 route3Quote,
             uint256 estimatedFee,
             uint256 estimatedOutput
         )
     {
-        address weth = IUniswapV2Router(uniswapRouter).WETH();
+        address weth = IUniswapV2Router(route1).WETH();
 
         address[] memory path = new address[](2);
         path[0] = weth;
         path[1] = tokenOut;
 
-        uniswapQuote = _getQuote(uniswapRouter, amountIn, path);
-        sushiswapQuote = _getQuote(sushiswapRouter, amountIn, path);
-        pancakeswapQuote = _getQuote(pancakeswapRouter, amountIn, path);
+        route1Quote = _getQuote(route1, amountIn, path);
+        route2Quote = _getQuote(route2, amountIn, path);
+        route3Quote = _getQuote(route3, amountIn, path);
 
-        (uint256 best,) = _findBestQuote(uniswapQuote, sushiswapQuote, pancakeswapQuote);
+        (uint256 best,) = _findBestQuote(route1Quote, route2Quote, route3Quote);
 
         estimatedFee = (best * feeManager.getFeePercentage()) / 10000;
         estimatedOutput = best > estimatedFee ? best - estimatedFee : 0;
@@ -474,24 +467,24 @@ contract MultiDEXSwap {
         external
         view
         returns (
-            uint256 uniswapQuote,
-            uint256 sushiswapQuote,
-            uint256 pancakeswapQuote,
+            uint256 route1Quote,
+            uint256 route2Quote,
+            uint256 route3Quote,
             uint256 estimatedFee,
             uint256 estimatedOutput
         )
     {
-        address weth = IUniswapV2Router(uniswapRouter).WETH();
+        address weth = IUniswapV2Router(route1).WETH();
 
         address[] memory path = new address[](2);
         path[0] = tokenIn;
         path[1] = weth;
 
-        uniswapQuote = _getQuote(uniswapRouter, amountIn, path);
-        sushiswapQuote = _getQuote(sushiswapRouter, amountIn, path);
-        pancakeswapQuote = _getQuote(pancakeswapRouter, amountIn, path);
+        route1Quote = _getQuote(route1, amountIn, path);
+        route2Quote = _getQuote(route2, amountIn, path);
+        route3Quote = _getQuote(route3, amountIn, path);
 
-        (uint256 best,) = _findBestQuote(uniswapQuote, sushiswapQuote, pancakeswapQuote);
+        (uint256 best,) = _findBestQuote(route1Quote, route2Quote, route3Quote);
 
         estimatedFee = (best * feeManager.getFeePercentage()) / 10000;
         estimatedOutput = best > estimatedFee ? best - estimatedFee : 0;

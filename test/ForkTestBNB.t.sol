@@ -5,12 +5,12 @@ pragma solidity ^0.8.20;
 
 import "forge-std/Test.sol";
 import "forge-std/console.sol";
-import "../src/MultiDexSwap.sol";
+import "../src/RifexDex.sol";
 import {FeeManager} from "../src/Management.sol";
 
-contract MultiDEXSwapForkTest is Test {
+contract RifexDexSwapForkTest is Test {
     FeeManager public feeManager;
-    MultiDEXSwap public swapContract;
+    RifexDex public swapContract;
     
     // Real mainnet addresses
     address constant UNISWAP_V2_ROUTER = 0x4752ba5DBc23f44D87826276BF6Fd6b1C372aD24;
@@ -66,7 +66,7 @@ contract MultiDEXSwapForkTest is Test {
         feeRecipient = feeManager.getOwner();
         
         // Deploy swap contract
-        swapContract = new MultiDEXSwap(
+        swapContract = new RifexDex(
             address(feeManager),
             UNISWAP_V2_ROUTER,
             SUSHISWAP_ROUTER,

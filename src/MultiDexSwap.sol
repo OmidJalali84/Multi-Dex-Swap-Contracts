@@ -32,6 +32,7 @@ interface IUniswapV2Router {
 }
 
 interface IFeeManager {
+    // getFeePercentage() should return basis points (e.g. 100 = 1%, 50 = 0.5%, 250 = 2.5%)
     function getFeePercentage() external view returns (uint256);
     function getOwner() external view returns (address);
 }
@@ -40,6 +41,7 @@ interface IFeeManager {
  * @title MultiDEXSwap
  * @dev Compares quotes and executes swaps on the best DEX
  * @notice Supports token-to-token, native-to-token, and token-to-native swaps
+ * @notice Fee is a fixed percentage of the output amount (basis points: 100 = 1%)
  */
 contract MultiDEXSwap {
     address public owner;
@@ -58,7 +60,6 @@ contract MultiDEXSwap {
         uint256 sushiswapQuote;
         uint256 pancakeswapQuote;
         uint256 bestQuote;
-        uint256 worstQuote;
         address bestRouter;
     }
 
@@ -130,7 +131,7 @@ contract MultiDEXSwap {
         require(quote.bestQuote > 0, "No valid quotes");
         require(quote.bestRouter != address(0), "No valid router");
 
-        // Execute swap and transfer fees directly
+        // Execute swap and distribute
         return _executeSwapAndDistribute(tokenIn, tokenOut, amountIn, minAmountOut, quote, deadline);
     }
 
@@ -203,17 +204,14 @@ contract MultiDEXSwap {
 
         IUniswapV2Router(quote.bestRouter).swapExactETHForTokens{value: amountIn}(0, path, address(this), deadline);
 
-        // Calculate actual output and fee
+        // Calculate actual output
         uint256 actualAmountOut = IERC20(tokenOut).balanceOf(address(this));
         require(actualAmountOut > 0, "Swap failed - no tokens received");
 
-        uint256 fee;
-        {
-            uint256 spread = quote.bestQuote > quote.worstQuote ? quote.bestQuote - quote.worstQuote : 0;
-            fee = (spread * feeManager.getFeePercentage()) / 100;
-            if (fee > actualAmountOut) {
-                fee = actualAmountOut;
-            }
+        // Calculate fixed fee: feePercentage is in basis points (100 = 1%)
+        uint256 fee = (actualAmountOut * feeManager.getFeePercentage()) / 10000;
+        if (fee > actualAmountOut) {
+            fee = actualAmountOut;
         }
 
         uint256 userAmount = actualAmountOut - fee;
@@ -256,19 +254,14 @@ contract MultiDEXSwap {
 
         IUniswapV2Router(quote.bestRouter).swapExactTokensForETH(amountIn, 0, path, address(this), deadline);
 
-        // Calculate actual output and fee
+        // Calculate actual output
         uint256 actualAmountOut = address(this).balance - balanceBefore;
         require(actualAmountOut > 0, "Swap failed - no native currency received");
 
-        uint256 fee;
-        {
-            uint256 spread = quote.bestQuote > quote.worstQuote ? quote.bestQuote - quote.worstQuote : 0;
-
-            fee = (spread * feeManager.getFeePercentage()) / 100;
-
-            if (fee > actualAmountOut) {
-                fee = actualAmountOut;
-            }
+        // Calculate fixed fee: feePercentage is in basis points (100 = 1%)
+        uint256 fee = (actualAmountOut * feeManager.getFeePercentage()) / 10000;
+        if (fee > actualAmountOut) {
+            fee = actualAmountOut;
         }
 
         uint256 userAmount = actualAmountOut - fee;
@@ -312,19 +305,14 @@ contract MultiDEXSwap {
             IUniswapV2Router(quote.bestRouter).swapExactTokensForTokens(amountIn, 0, path, address(this), deadline);
         }
 
-        // Calculate actual output and fee
+        // Calculate actual output
         uint256 actualAmountOut = IERC20(tokenOut).balanceOf(address(this));
         require(actualAmountOut > 0, "Swap failed - no tokens received");
 
-        uint256 fee;
-        {
-            uint256 spread = quote.bestQuote > quote.worstQuote ? quote.bestQuote - quote.worstQuote : 0;
-
-            fee = (spread * feeManager.getFeePercentage()) / 100;
-
-            if (fee > actualAmountOut) {
-                fee = actualAmountOut;
-            }
+        // Calculate fixed fee: feePercentage is in basis points (100 = 1%)
+        uint256 fee = (actualAmountOut * feeManager.getFeePercentage()) / 10000;
+        if (fee > actualAmountOut) {
+            fee = actualAmountOut;
         }
 
         uint256 userAmount = actualAmountOut - fee;
@@ -359,8 +347,8 @@ contract MultiDEXSwap {
         quote.sushiswapQuote = _getQuote(sushiswapRouter, amountIn, path);
         quote.pancakeswapQuote = _getQuote(pancakeswapRouter, amountIn, path);
 
-        (quote.bestQuote, quote.worstQuote, quote.bestRouter) =
-            _findBestAndWorstQuote(quote.uniswapQuote, quote.sushiswapQuote, quote.pancakeswapQuote);
+        (quote.bestQuote, quote.bestRouter) =
+            _findBestQuote(quote.uniswapQuote, quote.sushiswapQuote, quote.pancakeswapQuote);
     }
 
     /**
@@ -375,12 +363,12 @@ contract MultiDEXSwap {
     }
 
     /**
-     * @dev Find best and worst quotes
+     * @dev Find best quote across all DEXs
      */
-    function _findBestAndWorstQuote(uint256 uniswapQuote, uint256 sushiswapQuote, uint256 pancakeswapQuote)
+    function _findBestQuote(uint256 uniswapQuote, uint256 sushiswapQuote, uint256 pancakeswapQuote)
         internal
         view
-        returns (uint256 bestQuote, uint256 worstQuote, address bestRouter)
+        returns (uint256 bestQuote, address bestRouter)
     {
         // Collect all non-zero quotes
         uint256[] memory quotes = new uint256[](3);
@@ -407,23 +395,20 @@ contract MultiDEXSwap {
 
         // Initialize with first valid quote
         bestQuote = quotes[0];
-        worstQuote = quotes[0];
         bestRouter = routers[0];
 
-        // Find best and worst
+        // Find best
         for (uint256 i = 1; i < validCount; i++) {
             if (quotes[i] > bestQuote) {
                 bestQuote = quotes[i];
                 bestRouter = routers[i];
-            }
-            if (quotes[i] < worstQuote) {
-                worstQuote = quotes[i];
             }
         }
     }
 
     /**
      * @dev Compare quotes for token-to-token swap
+     * @notice estimatedFee is based on basis points (100 = 1%)
      */
     function compareQuotes(address tokenIn, address tokenOut, uint256 amountIn)
         external
@@ -444,15 +429,15 @@ contract MultiDEXSwap {
         sushiswapQuote = _getQuote(sushiswapRouter, amountIn, path);
         pancakeswapQuote = _getQuote(pancakeswapRouter, amountIn, path);
 
-        (uint256 best, uint256 worst,) = _findBestAndWorstQuote(uniswapQuote, sushiswapQuote, pancakeswapQuote);
+        (uint256 best,) = _findBestQuote(uniswapQuote, sushiswapQuote, pancakeswapQuote);
 
-        uint256 spread = best > worst ? best - worst : 0;
-        estimatedFee = (spread * feeManager.getFeePercentage()) / 100;
+        estimatedFee = (best * feeManager.getFeePercentage()) / 10000;
         estimatedOutput = best > estimatedFee ? best - estimatedFee : 0;
     }
 
     /**
      * @dev Compare quotes for native-to-token swap
+     * @notice estimatedFee is based on basis points (100 = 1%)
      */
     function compareQuotesNativeToToken(address tokenOut, uint256 amountIn)
         external
@@ -475,15 +460,15 @@ contract MultiDEXSwap {
         sushiswapQuote = _getQuote(sushiswapRouter, amountIn, path);
         pancakeswapQuote = _getQuote(pancakeswapRouter, amountIn, path);
 
-        (uint256 best, uint256 worst,) = _findBestAndWorstQuote(uniswapQuote, sushiswapQuote, pancakeswapQuote);
+        (uint256 best,) = _findBestQuote(uniswapQuote, sushiswapQuote, pancakeswapQuote);
 
-        uint256 spread = best > worst ? best - worst : 0;
-        estimatedFee = (spread * feeManager.getFeePercentage()) / 100;
+        estimatedFee = (best * feeManager.getFeePercentage()) / 10000;
         estimatedOutput = best > estimatedFee ? best - estimatedFee : 0;
     }
 
     /**
      * @dev Compare quotes for token-to-native swap
+     * @notice estimatedFee is based on basis points (100 = 1%)
      */
     function compareQuotesTokenToNative(address tokenIn, uint256 amountIn)
         external
@@ -506,50 +491,9 @@ contract MultiDEXSwap {
         sushiswapQuote = _getQuote(sushiswapRouter, amountIn, path);
         pancakeswapQuote = _getQuote(pancakeswapRouter, amountIn, path);
 
-        (uint256 best, uint256 worst,) = _findBestAndWorstQuote(uniswapQuote, sushiswapQuote, pancakeswapQuote);
+        (uint256 best,) = _findBestQuote(uniswapQuote, sushiswapQuote, pancakeswapQuote);
 
-        uint256 spread = best > worst ? best - worst : 0;
-        estimatedFee = (spread * feeManager.getFeePercentage()) / 100;
-        estimatedOutput = best > estimatedFee ? best - estimatedFee : 0;
-    }
-
-    /**
-     * @dev Get quote for any swap (token-to-token, native-to-token, or token-to-native)
-     * @param tokenIn Address of input token (use WETH address for native currency swaps)
-     * @param tokenOut Address of output token (use WETH address for native currency swaps)
-     * @param amountIn Amount of input token
-     * @return uniswapQuote Quote from Uniswap
-     * @return sushiswapQuote Quote from Sushiswap
-     * @return pancakeswapQuote Quote from Pancakeswap
-     * @return estimatedFee Estimated fee based on spread
-     * @return estimatedOutput Estimated output after fees (best quote - fee)
-     */
-    function getQuote(address tokenIn, address tokenOut, uint256 amountIn)
-        external
-        view
-        returns (
-            uint256 uniswapQuote,
-            uint256 sushiswapQuote,
-            uint256 pancakeswapQuote,
-            uint256 estimatedFee,
-            uint256 estimatedOutput
-        )
-    {
-        require(amountIn > 0, "Amount must be > 0");
-        require(tokenIn != tokenOut, "Tokens must be different");
-
-        address[] memory path = new address[](2);
-        path[0] = tokenIn;
-        path[1] = tokenOut;
-
-        uniswapQuote = _getQuote(uniswapRouter, amountIn, path);
-        sushiswapQuote = _getQuote(sushiswapRouter, amountIn, path);
-        pancakeswapQuote = _getQuote(pancakeswapRouter, amountIn, path);
-
-        (uint256 best, uint256 worst,) = _findBestAndWorstQuote(uniswapQuote, sushiswapQuote, pancakeswapQuote);
-
-        uint256 spread = best > worst ? best - worst : 0;
-        estimatedFee = (spread * feeManager.getFeePercentage()) / 100;
+        estimatedFee = (best * feeManager.getFeePercentage()) / 10000;
         estimatedOutput = best > estimatedFee ? best - estimatedFee : 0;
     }
 

@@ -78,7 +78,7 @@ contract MultiDEXSwapForkTest is Test {
     }
     
     function testForkSwapWBNBtoUSDC() public {
-        uint256 amountIn = 0.1 ether;
+        uint256 amountIn = 1 ether;
         
         // Get WBNB from whale
         vm.prank(WBNB_WHALE);
@@ -101,11 +101,11 @@ contract MultiDEXSwapForkTest is Test {
             swapContract.compareQuotes(WBNB, USDC, amountIn);
         
         console.log("=== WBNB to USDC Swap ===");
-        console.log("Uniswap quote:", uniQuote);
-        console.log("SushiSwap quote:", sushiQuote);
-        console.log("ShibaSwap quote:", shibaQuote);
-        console.log("Estimated fee (50% of spread):", estimatedFee);
-        console.log("Estimated output:", estimatedOutput);
+        console.log("Uniswap quote:", uniQuote / 1e18);
+        console.log("SushiSwap quote:", sushiQuote / 1e18);
+        console.log("ShibaSwap quote:", shibaQuote / 1e18);
+        console.log("Estimated fee (50% of spread):", estimatedFee / 1e18);
+        console.log("Estimated output:", estimatedOutput / 1e18);
         
         uint256 minOut = (estimatedOutput * 95) / 100; // 5% slippage tolerance
         
@@ -134,9 +134,9 @@ contract MultiDEXSwapForkTest is Test {
         uint256 feeCollected = feeAfter - feeBefore;
         assertGt(feeCollected, 0, "Should collect fees");
         
-        console.log("USDC received by user:", amountOut);
-        console.log("Fee collected:", feeCollected);
-        console.log("Total output (user + fee):", amountOut + feeCollected);
+        console.log("USDC received by user:", amountOut / 1e18);
+        console.log("Fee collected:", feeCollected / 1e18);
+        console.log("Total output (user + fee):", (amountOut + feeCollected) / 1e18);
         
         // Verify contract has no leftover tokens
         assertEq(IERC20(USDC).balanceOf(address(swapContract)), 0, "Contract should have no USDC left");

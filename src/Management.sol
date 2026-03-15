@@ -10,7 +10,7 @@ interface IERC20 {
 
 contract FeeManager {
     address internal owner;
-    uint256 public feePercentage = 50; // 50% of the spread between best and worst
+    uint256 public feePercentage = 100; // 50% of the spread between best and worst
     
 
     event FeePercentageUpdated(uint256 newPercentage);

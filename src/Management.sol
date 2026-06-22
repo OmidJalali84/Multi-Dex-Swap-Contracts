@@ -10,7 +10,7 @@ interface IERC20 {
 
 contract FeeManager {
     address internal owner;
-    uint256 public feePercentage = 100; // 50% of the spread between best and worst
+    uint256 public feePercentage = 100; // 1% of the spread between best and worst
     
 
     event FeePercentageUpdated(uint256 newPercentage);
@@ -29,7 +29,7 @@ contract FeeManager {
      * @dev Update fee percentage (percentage of spread to take)
      */
     function setFeePercentage(uint256 _feePercentage) external onlyOwner {
-        require(_feePercentage <= 100, "Fee must be <= 100%");
+        require(_feePercentage <= 10000, "Fee must be <= 100%");
         feePercentage = _feePercentage;
         emit FeePercentageUpdated(_feePercentage);
     }
